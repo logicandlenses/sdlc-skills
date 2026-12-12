@@ -275,6 +275,16 @@ async function validateVerify(workDir, repoRoot, state, projectCfg, checks, erro
           `evidence/${df} reported horizontal overflow (${diag.overflow.scrollWidth}px > ${diag.overflow.innerWidth}px)`
         );
       }
+      if (diag.a11y && Number(diag.a11y.criticalCount || 0) > 0) {
+        errors.push(
+          `evidence/${df} reported ${diag.a11y.criticalCount} critical/serious accessibility violation(s) (${diag.a11y.engine || 'a11y'})`
+        );
+      }
+      if (diag.baselineComparison && diag.baselineComparison.exceededThreshold === true) {
+        errors.push(
+          `evidence/${df} exceeded visual diff threshold (${diag.baselineComparison.diffPct ?? 'dimensions changed'}% > ${diag.baselineComparison.maxDiffPct}%)`
+        );
+      }
     }
     if (diagFiles.length > 0) {
       checks.push(`Checked ${diagFiles.length} browser diagnostics file(s)`);

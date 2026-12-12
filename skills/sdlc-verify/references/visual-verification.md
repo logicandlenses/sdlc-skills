@@ -28,10 +28,11 @@ If the harness has shell access but no native browser tool:
    Useful flags:
    - `--project-config .sdlc/project.json`: auto-loads `ui.auth` (`storageState` or header env var) and default viewport.
    - `--storage-state <file.json>` / `--header "Key: Value"`: authenticate protected routes.
-   - `--baseline <before.png>`: compares dimensions & hash against a baseline screenshot.
+   - `--check-a11y`: runs `axe-core` WCAG 2A/2AA audit if installed, or built-in zero-dependency DOM accessibility checks (`html[lang]`, `img[alt]`, button names, form labels, duplicate IDs).
+   - `--baseline <before.png> [--max-diff-pct 1.0]`: compares dimensions/hash (and pixel diff via `pngjs`+`pixelmatch` if installed) against a baseline screenshot.
    - `--config shots.json`: batch-capture multiple routes/viewports/clicks in one run.
-   - `--fail-on-errors`: exits non-zero if console errors, page errors, 4xx/5xx responses, or horizontal overflow occur.
-3. Read the generated `.diagnostics.json` file alongside each screenshot to verify zero console/page/network errors and `overflow.horizontalOverflow === false`.
+   - `--fail-on-errors`: exits non-zero if console errors, page errors, 4xx/5xx responses, horizontal overflow, critical A11y violations, or visual diff thresholds fail.
+3. Read the generated `.diagnostics.json` file alongside each screenshot to verify zero console/page/network errors, `overflow.horizontalOverflow === false`, and zero critical A11y violations.
 4. Stop any background dev server you started when done.
 
 ### Tier 3: Hard Block (Never Silently Skip)

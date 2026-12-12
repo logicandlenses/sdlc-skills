@@ -68,6 +68,21 @@ node skills/sdlc-intake/scripts/factory-status.mjs metrics --scan-dir ~/Developm
 
 ---
 
-## 4. GitHub Actions CI Merge Gate
+## 4. PR Feedback Loop & Auto-Cleanup (`factory-watch.mjs`)
+
+Poll open `sdlc/*` PRs (using per-process `GH_TOKEN`), automatically feed failing CI or `CHANGES_REQUESTED` reviews back into `sdlc-implement`, and record telemetry + clean up worktrees once merged:
+
+```bash
+node skills/sdlc-intake/scripts/factory-watch.mjs check \
+  --repo /path/to/repo \
+  --auto-cleanup \
+  --auto-resume \
+  --builder-harness claude \
+  --reviewer-harness codex
+```
+
+---
+
+## 5. GitHub Actions CI Merge Gate
 
 Copy [`templates/ci/sdlc-gate.yml`](../templates/ci/sdlc-gate.yml) into `.github/workflows/sdlc-gate.yml` in any onboarded repository to enforce `.sdlc/project.json` commands (`lint`, `typecheck`, `test`, `build`), block accidentally committed `.sdlc/` work folders, and require screenshot evidence in PR descriptions whenever UI files change.

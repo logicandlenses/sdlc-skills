@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Harness-agnostic headless screenshot + diagnostics capture script.
+ * Harness-agnostic headless screenshot + diagnostics + A11y + visual diff script.
  * Used as Tier 2 fallback by `sdlc-verify` when no native/MCP browser tool is available.
  *
  * Single-shot usage:
@@ -12,6 +12,8 @@
  *     [--storage-state ".sdlc/auth-state.json"] \
  *     [--header "Authorization: Bearer ..."] \
  *     [--baseline ".sdlc/work-id/evidence/00-before.png"] \
+ *     [--max-diff-pct 1.0] \
+ *     [--check-a11y] \
  *     [--wait-ms 500] \
  *     [--wait-selector "#app"] \
  *     [--click "button.submit"] \
@@ -19,7 +21,7 @@
  *     [--fail-on-errors]
  *
  * Batch usage:
- *   node capture-screenshots.mjs --config shots.json [--project-config .sdlc/project.json] [--fail-on-errors]
+ *   node capture-screenshots.mjs --config shots.json [--project-config .sdlc/project.json] [--check-a11y] [--fail-on-errors]
  */
 
 import crypto from 'node:crypto';
@@ -67,7 +69,6 @@ function parseHeaders(headerList) {
 }
 
 function readPngDimensions(buf) {
-  // PNG signature is 8 bytes, IHDR chunk length (4) + "IHDR" (4) + width (4 BE) + height (4 BE)
   if (buf.length < 24 || buf.toString('ascii', 12, 16) !== 'IHDR') {
     return null;
   }
@@ -77,7 +78,7 @@ function readPngDimensions(buf) {
   };
 }
 
-async function compareWithBaseline(outPath, baselinePath) {
+async function compareWithBaseline(outPath, baselinePath, maxDiffPct = null) {
   const resolvedBaseline = path.resolve(baselinePath);
   const [currentBuf, baselineBuf] = await Promise.all([
     fs.readFile(outPath),
@@ -87,6 +88,42 @@ async function compareWithBaseline(outPath, baselinePath) {
   const baselineHash = crypto.createHash('sha256').update(baselineBuf).digest('hex');
   const currentDims = readPngDimensions(currentBuf);
   const baselineDims = readPngDimensions(baselineBuf);
+  const dimensionsChanged =
+    Boolean(currentDims && baselineDims) &&
+    (currentDims.width !== baselineDims.width || currentDims.height !== baselineDims.height);
+
+  let diffPixels = null;
+  let diffPct = null;
+  let diffImagePath = null;
+
+  // Optional pixel-level diff if `pngjs` and `pixelmatch` are installed in the project
+  if (currentHash !== baselineHash && !dimensionsChanged && currentDims) {
+    try {
+      const [{ PNG }, { default: pixelmatch }] = await Promise.all([
+        import('pngjs'),
+        import('pixelmatch'),
+      ]);
+      const imgA = PNG.sync.read(baselineBuf);
+      const imgB = PNG.sync.read(currentBuf);
+      const diff = new PNG({ width: imgA.width, height: imgA.height });
+      diffPixels = pixelmatch(imgA.data, imgB.data, diff.data, imgA.width, imgA.height, {
+        threshold: 0.1,
+      });
+      diffPct = Math.round((diffPixels / (imgA.width * imgA.height)) * 10000) / 100;
+      diffImagePath = `${outPath}.diff.png`;
+      await fs.writeFile(diffImagePath, PNG.sync.write(diff));
+    } catch {
+      // Optional deps not installed; fall back to hash + dimension comparison
+    }
+  } else if (currentHash === baselineHash) {
+    diffPixels = 0;
+    diffPct = 0;
+  }
+
+  const threshold = maxDiffPct !== null && maxDiffPct !== undefined ? Number(maxDiffPct) : null;
+  const exceededThreshold =
+    threshold !== null &&
+    (dimensionsChanged || (diffPct !== null && diffPct > threshold));
 
   return {
     baselinePath: resolvedBaseline,
@@ -96,10 +133,94 @@ async function compareWithBaseline(outPath, baselinePath) {
     byteDelta: currentBuf.length - baselineBuf.length,
     currentDims,
     baselineDims,
-    dimensionsChanged:
-      Boolean(currentDims && baselineDims) &&
-      (currentDims.width !== baselineDims.width || currentDims.height !== baselineDims.height),
+    dimensionsChanged,
+    diffPixels,
+    diffPct,
+    diffImagePath,
+    maxDiffPct: threshold,
+    exceededThreshold,
   };
+}
+
+async function runA11yAudit(page) {
+  // Try axe-core if installed in the workspace
+  try {
+    const axeMod = await import('axe-core');
+    const source = axeMod.source || axeMod.default?.source;
+    if (source) {
+      await page.addScriptTag({ content: source });
+      const results = await page.evaluate(async () => {
+        // eslint-disable-next-line no-undef
+        return window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'] });
+      });
+      const violations = (results.violations || []).map((v) => ({
+        id: v.id,
+        impact: v.impact || 'moderate',
+        description: v.help || v.description,
+        nodes: (v.nodes || []).length,
+      }));
+      const criticalCount = violations.filter((v) =>
+        ['critical', 'serious'].includes(String(v.impact).toLowerCase())
+      ).length;
+      return { engine: 'axe-core', criticalCount, totalViolations: violations.length, violations };
+    }
+  } catch {
+    // Fall back to built-in zero-dependency WCAG checks
+  }
+
+  const builtin = await page.evaluate(() => {
+    const violations = [];
+    if (!document.documentElement.getAttribute('lang')) {
+      violations.push({ id: 'html-has-lang', impact: 'serious', description: '<html> element missing lang attribute', nodes: 1 });
+    }
+    const imgsMissingAlt = [...document.querySelectorAll('img')].filter(
+      (img) =>
+        img.getAttribute('aria-hidden') !== 'true' &&
+        img.getAttribute('role') !== 'presentation' &&
+        img.getAttribute('alt') === null
+    );
+    if (imgsMissingAlt.length > 0) {
+      violations.push({ id: 'image-alt', impact: 'critical', description: '<img> missing alt attribute', nodes: imgsMissingAlt.length });
+    }
+    const unnamedButtons = [...document.querySelectorAll('button, [role="button"]')].filter((btn) => {
+      if (btn.getAttribute('aria-hidden') === 'true') return false;
+      const name =
+        (btn.textContent || '').trim() ||
+        btn.getAttribute('aria-label') ||
+        btn.getAttribute('aria-labelledby') ||
+        btn.getAttribute('title');
+      return !name;
+    });
+    if (unnamedButtons.length > 0) {
+      violations.push({ id: 'button-name', impact: 'critical', description: 'Interactive button missing accessible name', nodes: unnamedButtons.length });
+    }
+    const unlabeledInputs = [...document.querySelectorAll('input:not([type="hidden"]), select, textarea')].filter((el) => {
+      if (el.getAttribute('aria-hidden') === 'true') return false;
+      const id = el.getAttribute('id');
+      const hasForLabel = id && document.querySelector(`label[for="${CSS.escape(id)}"]`);
+      const hasWrappingLabel = Boolean(el.closest('label'));
+      const hasAria = Boolean(el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title'));
+      return !hasForLabel && !hasWrappingLabel && !hasAria;
+    });
+    if (unlabeledInputs.length > 0) {
+      violations.push({ id: 'label', impact: 'critical', description: 'Form control missing accessible label', nodes: unlabeledInputs.length });
+    }
+    const idCounts = new Map();
+    for (const el of document.querySelectorAll('[id]')) {
+      const id = el.getAttribute('id');
+      if (id) idCounts.set(id, (idCounts.get(id) || 0) + 1);
+    }
+    const dupIds = [...idCounts.values()].filter((c) => c > 1).length;
+    if (dupIds > 0) {
+      violations.push({ id: 'duplicate-id', impact: 'serious', description: 'Duplicate id attributes found in DOM', nodes: dupIds });
+    }
+    return violations;
+  });
+
+  const criticalCount = builtin.filter((v) =>
+    ['critical', 'serious'].includes(String(v.impact).toLowerCase())
+  ).length;
+  return { engine: 'builtin', criticalCount, totalViolations: builtin.length, violations: builtin };
 }
 
 async function loadProjectAuth(projectConfigPath) {
@@ -168,17 +289,11 @@ async function captureShot(browser, shot, defaults) {
   const failedRequests = [];
 
   page.on('console', (msg) => {
-    if (msg.type() === 'error') {
-      consoleErrors.push(msg.text());
-    }
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
   });
-  page.on('pageerror', (err) => {
-    pageErrors.push(String(err));
-  });
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
   page.on('response', (res) => {
-    if (res.status() >= 400) {
-      failedRequests.push({ url: res.url(), status: res.status() });
-    }
+    if (res.status() >= 400) failedRequests.push({ url: res.url(), status: res.status() });
   });
 
   await page.goto(shot.url, { waitUntil: 'networkidle', timeout: shot.timeoutMs || 30000 });
@@ -201,9 +316,7 @@ async function captureShot(browser, shot, defaults) {
     if (scrollWidth > innerWidth) {
       for (const el of document.querySelectorAll('body *')) {
         const rect = el.getBoundingClientRect();
-        if (rect.width > 0 && rect.right > innerWidth + 1) {
-          overflowingElements++;
-        }
+        if (rect.width > 0 && rect.right > innerWidth + 1) overflowingElements++;
       }
     }
     return {
@@ -215,13 +328,19 @@ async function captureShot(browser, shot, defaults) {
     };
   });
 
+  const a11y = defaults.checkA11y || shot.checkA11y ? await runA11yAudit(page) : null;
+
   const outPath = path.resolve(shot.out);
   await fs.mkdir(path.dirname(outPath), { recursive: true });
   await page.screenshot({ path: outPath, fullPage: Boolean(shot.fullPage) });
 
   let baselineComparison = null;
   if (shot.baseline) {
-    baselineComparison = await compareWithBaseline(outPath, shot.baseline);
+    baselineComparison = await compareWithBaseline(
+      outPath,
+      shot.baseline,
+      shot.maxDiffPct ?? defaults.maxDiffPct
+    );
   }
 
   const diagnostics = {
@@ -233,6 +352,7 @@ async function captureShot(browser, shot, defaults) {
     pageErrors,
     failedRequests,
     overflow,
+    a11y,
     baselineComparison,
   };
 
@@ -249,7 +369,8 @@ async function main() {
     console.log(
       'Usage: capture-screenshots.mjs --url <url> --out <file.png> [--viewport 1440x900] ' +
         '[--project-config .sdlc/project.json] [--storage-state file.json] ' +
-        '[--header "Key: Value"] [--baseline before.png] [--fail-on-errors] | --config <shots.json>'
+        '[--header "Key: Value"] [--baseline before.png] [--max-diff-pct 1.0] ' +
+        '[--check-a11y] [--fail-on-errors] | --config <shots.json>'
     );
     process.exit(0);
   }
@@ -262,6 +383,8 @@ async function main() {
       ...parseHeaders(args.headers),
     },
     defaultViewport: projectDefaults.defaultViewport || '1440x900',
+    checkA11y: Boolean(args['check-a11y']),
+    maxDiffPct: args['max-diff-pct'] !== undefined ? Number(args['max-diff-pct']) : null,
   };
 
   let shots = [];
@@ -282,6 +405,8 @@ async function main() {
         click: args.click || undefined,
         fullPage: Boolean(args['full-page']),
         baseline: args.baseline || undefined,
+        maxDiffPct: defaults.maxDiffPct,
+        checkA11y: defaults.checkA11y,
       },
     ];
   } else {
@@ -302,7 +427,9 @@ async function main() {
         diag.consoleErrors.length > 0 ||
         diag.pageErrors.length > 0 ||
         diag.failedRequests.length > 0 ||
-        diag.overflow.horizontalOverflow;
+        diag.overflow.horizontalOverflow ||
+        Boolean(diag.a11y && diag.a11y.criticalCount > 0) ||
+        Boolean(diag.baselineComparison && diag.baselineComparison.exceededThreshold);
       if (shotFailed) hasErrors = true;
 
       console.log(
@@ -312,8 +439,9 @@ async function main() {
           pageErrors: diag.pageErrors.length,
           failedRequests: diag.failedRequests.length,
           horizontalOverflow: diag.overflow.horizontalOverflow,
-          overflowPx: diag.overflow.overflowPx,
-          baselineIdentical: diag.baselineComparison ? diag.baselineComparison.identical : null,
+          a11yCritical: diag.a11y ? diag.a11y.criticalCount : null,
+          diffPct: diag.baselineComparison ? diag.baselineComparison.diffPct : null,
+          exceededThreshold: diag.baselineComparison ? diag.baselineComparison.exceededThreshold : null,
         })
       );
     }

@@ -55,6 +55,7 @@ flowchart TD
 
 - **Phase-by-Phase Multi-Model Runner**: Run queued tasks concurrently across isolated `git worktree` sandboxes with independent builder/reviewer harnesses, automatic `validate-gate.mjs` checks, fix loops, and human gate pause/resume (`skills/sdlc-intake/scripts/factory-runner.mjs`).
 - **Multi-Repo Control Plane**: Inspect active worktrees, approve/reject paused gates, and aggregate KPIs across all your repos (`skills/sdlc-intake/scripts/factory-status.mjs`).
+- **PR Feedback Loop & Auto-Cleanup**: Watch open `sdlc/*` PRs for failing CI or human review comments, loop feedback back into `sdlc-implement`, and auto-record telemetry + clean up worktrees once merged (`skills/sdlc-intake/scripts/factory-watch.mjs`).
 - **GitHub Actions CI Gate**: Copy [`templates/ci/sdlc-gate.yml`](templates/ci/sdlc-gate.yml) into `.github/workflows/sdlc-gate.yml` to enforce `.sdlc/project.json` checks and UI screenshot PR evidence in CI.
 
 See [docs/factory-runner.md](docs/factory-runner.md) for full usage.
