@@ -56,9 +56,10 @@ For **every** captured screenshot in `.sdlc/<work-id>/evidence/`:
    - Zero unexpected console errors, uncaught exceptions, or `4xx`/`5xx` network errors.
 3. If any visual or runtime defect is found, record it as `FAIL` in `04-verification.md` and loop back to `sdlc-implement`.
 
-### Step 5: Write `.sdlc/<work-id>/04-verification.md`
+### Step 5: Write `.sdlc/<work-id>/04-verification.md` & Validate Gate
 
 Use [references/verification-template.md](references/verification-template.md). Set overall status to `PASS`, `FAIL`, or `BLOCKED`.
+Then run `sdlc-workflow`'s `scripts/validate-gate.mjs --work-dir .sdlc/<work-id> --phase verify --repo .` to confirm all Acceptance Criteria, UI screenshot files, and browser diagnostics pass deterministically.
 
 ## Exit Criteria
 

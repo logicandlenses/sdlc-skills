@@ -1,6 +1,6 @@
 # SDLC Skills (`sdlc-skills`)
 
-A **model- and harness-agnostic** collection of 10 [Agent Skills](https://agentskills.io) that guide **features**, **changes/enhancements**, and **bug fixes** through a repeatable Software Development Life Cycle (SDLC) with file-backed handoffs, explicit human approval gates, security auditing, and mandatory **functional + UI screenshot verification**.
+A **model- and harness-agnostic** collection of 11 [Agent Skills](https://agentskills.io) that guide **features**, **changes/enhancements**, and **bug fixes** through a repeatable Software Development Life Cycle (SDLC) with file-backed handoffs, deterministic gate validation, explicit human approval gates, security auditing, and mandatory **functional + UI screenshot verification**.
 
 Works across **Antigravity**, **Claude Code**, **Codex**, **Cursor**, **Gemini CLI**, **Windsurf**, and any other agent supporting the open `SKILL.md` standard.
 
@@ -31,11 +31,12 @@ flowchart TD
 
 ---
 
-## Skill Catalog (10 Skills)
+## Skill Catalog (11 Skills)
 
 | Skill | Phase | Purpose | Output Artifact |
 | :--- | :--- | :--- | :--- |
-| **`sdlc-workflow`** | Orchestrator | Classifies work (`feature` / `change` / `bug`), manages state, routes phases, enforces gates | `.sdlc/<work-id>/state.json` |
+| **`sdlc-onboard`** | Setup (Once/Repo) | Detects stack, build/lint/test/dev commands, UI auth hooks, and high-risk paths | `.sdlc/project.json` *(committed)* |
+| **`sdlc-workflow`** | Orchestrator | Classifies work (`feature` / `change` / `bug`), manages state, routes phases, enforces deterministic gates (`validate-gate.mjs`) | `.sdlc/<work-id>/state.json` |
 | **`sdlc-discover`** | 1. Discovery | Clarifies requirements, scope, non-goals, UI impact, and testable Acceptance Criteria | `01-spec.md` |
 | **`sdlc-triage`** | 1b. Bug Triage | Reproduces bugs, isolates exact root cause in code, maps blast radius | `01b-triage.md` |
 | **`sdlc-plan`** | 2. Planning | Surveys codebase, designs solution, breaks down file-level tasks & verification/screenshot matrix | `02-plan.md` |
@@ -91,9 +92,25 @@ To make any agent automatically follow this SDLC workflow for features, changes,
 
 ---
 
+## Deterministic Gate Validation
+
+To eliminate LLM self-grading, `skills/sdlc-workflow/scripts/validate-gate.mjs` programmatically enforces phase exit criteria (and can also run in CI):
+
+```bash
+node skills/sdlc-workflow/scripts/validate-gate.mjs \
+  --work-dir ".sdlc/<work-id>" \
+  --phase verify \
+  --repo .
+```
+
+Checks include: AC coverage from `01-spec.md`, git-diff UI detection, non-empty PNG screenshots in `evidence/`, zero console/page/4xx-5xx errors & zero horizontal overflow in `.diagnostics.json`, security `PASS`, review `Approved`, and clean git staging (no ephemeral `.sdlc/` work files staged).
+
+---
+
 ## Artifact Storage
 
-All work-item artifacts live under `.sdlc/<YYYY-MM-DD>-<slug>/` inside the target repository and are **gitignored by default** so commit history stays clean while full specs, plans, and screenshots remain resumable across sessions, models, and agents.
+- **Repo Profile**: `.sdlc/project.json` is committed so every agent, model, and CI runner shares exact commands, UI auth config, and risk policies.
+- **Work Items**: `.sdlc/<YYYY-MM-DD>-<slug>/` is gitignored (`.sdlc/*` + `!.sdlc/project.json`) so commit history stays clean while specs, plans, and screenshots remain resumable across sessions.
 
 ## License
 

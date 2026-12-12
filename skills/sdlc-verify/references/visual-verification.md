@@ -21,10 +21,17 @@ If the harness has shell access but no native browser tool:
    node <path-to-skill>/scripts/capture-screenshots.mjs \
      --url "http://localhost:3000/target-route" \
      --out ".sdlc/<work-id>/evidence/01-desktop-default.png" \
-     --viewport "1440x900"
+     --viewport "1440x900" \
+     --project-config ".sdlc/project.json" \
+     --fail-on-errors
    ```
-   Or pass a JSON manifest (`--config shots.json`) to capture multiple routes/viewports/clicks in one run.
-3. Read the generated `.diagnostics.json` file alongside each screenshot to verify zero console/page/network errors.
+   Useful flags:
+   - `--project-config .sdlc/project.json`: auto-loads `ui.auth` (`storageState` or header env var) and default viewport.
+   - `--storage-state <file.json>` / `--header "Key: Value"`: authenticate protected routes.
+   - `--baseline <before.png>`: compares dimensions & hash against a baseline screenshot.
+   - `--config shots.json`: batch-capture multiple routes/viewports/clicks in one run.
+   - `--fail-on-errors`: exits non-zero if console errors, page errors, 4xx/5xx responses, or horizontal overflow occur.
+3. Read the generated `.diagnostics.json` file alongside each screenshot to verify zero console/page/network errors and `overflow.horizontalOverflow === false`.
 4. Stop any background dev server you started when done.
 
 ### Tier 3: Hard Block (Never Silently Skip)

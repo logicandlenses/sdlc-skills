@@ -20,8 +20,10 @@ Design the cleanest, lowest-risk solution that satisfies `01-spec.md`, and defin
 ## Procedure
 
 1. **Explore the Codebase**:
+   - Read `.sdlc/project.json` first if present (created by `sdlc-onboard`) for exact build, typecheck, lint, test, dev-server, viewport, and high-risk path rules.
    - Locate existing patterns, conventions, shared utilities, data models, API routes, UI components, and test setups relevant to the spec.
-   - Discover the project's build, lint, typecheck, test, and dev-server commands (check `package.json`, `Makefile`, `pyproject.toml`, `Cargo.toml`, `go.mod`, etc.).
+   - If `.sdlc/project.json` is absent, discover build/lint/typecheck/test/dev-server commands from `package.json`, `Makefile`, `pyproject.toml`, `Cargo.toml`, `go.mod`, etc.
+   - Check whether any planned file paths match `riskPolicy.highRiskGlobs` in `.sdlc/project.json`; if so, ensure `security` is included in `state.json`'s `track`.
 2. **Design & Trade-offs**:
    - Choose the simplest architecture consistent with existing repo patterns.
    - If there is a meaningful architectural trade-off (e.g., schema change, new dependency, breaking API change), document the options and rationale.

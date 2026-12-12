@@ -16,8 +16,20 @@ Walk every feature request, change, or bug fix through a disciplined, repeatable
 
 1. **Harness- & Model-Agnostic**: Never assume a specific agent harness or vendor tool. Rely on standard capabilities: reading/writing files, running shell commands, and browser automation (with fallback) when UI is involved.
 2. **File-Backed State**: All phase artifacts live in `.sdlc/<work-id>/` inside the target repository. Never rely solely on conversation memory across phases.
-3. **Keep Git Clean**: Before creating `.sdlc/<work-id>/`, check `.gitignore` at the repo root. If `.sdlc/` is not ignored, add `.sdlc/` to `.gitignore` (or ask the user if they prefer committing it).
-4. **Respect Gate Cadence**:
+3. **Keep Git Clean**: Before creating `.sdlc/<work-id>/`, check `.gitignore` at the repo root. Ensure ephemeral work folders are ignored while allowing `.sdlc/project.json` to be committed:
+   ```gitignore
+   .sdlc/*
+   !.sdlc/project.json
+   ```
+4. **Use Repo Profile (`.sdlc/project.json`)**: If `.sdlc/project.json` exists, read it for build/test/dev commands, UI auth config, and high-risk path globs. If missing on a new repo, suggest running `sdlc-onboard` once.
+5. **Enforce Deterministic Gates**: After completing `discover`, `plan`, `verify`, `security`, `review`, or `ship`, run [scripts/validate-gate.mjs](scripts/validate-gate.mjs) to programmatically confirm exit criteria before advancing:
+   ```bash
+   node <path-to-sdlc-workflow>/scripts/validate-gate.mjs \
+     --work-dir ".sdlc/<work-id>" \
+     --phase <phase> \
+     --repo .
+   ```
+6. **Respect Gate Cadence**:
    - **Pause & wait for explicit user approval** after **Discovery** (`01-spec.md`) and after **Planning** (`02-plan.md`).
    - **Run autonomously** through **Implement → Verify → Security → Review**, automatically looping back to `sdlc-implement` whenever `sdlc-verify`, `sdlc-security`, or `sdlc-review` reports blocking issues (cap automatic fix loops at 3 iterations; if still failing, stop and escalate to the user with full diagnostics).
    - **Pause & wait for explicit user confirmation** before **Ship** pushes branches, opens PRs, or merges, and before any production action in **Release**.
