@@ -1,6 +1,6 @@
 # SDLC Skills (`sdlc-skills`)
 
-A **model- and harness-agnostic** collection of 11 [Agent Skills](https://agentskills.io) that guide **features**, **changes/enhancements**, and **bug fixes** through a repeatable Software Development Life Cycle (SDLC) with file-backed handoffs, deterministic gate validation, explicit human approval gates, security auditing, and mandatory **functional + UI screenshot verification**.
+A **model- and harness-agnostic** collection of 13 [Agent Skills](https://agentskills.io) and zero-dependency factory scripts that guide **features**, **changes/enhancements**, and **bug fixes** through a repeatable Software Development Life Cycle (SDLC) — from single-item runs up to a parallel **Agentic Software Factory** with isolated git worktrees, deterministic gate validation, risk-tiered autonomy, security auditing, mandatory **functional + UI screenshot verification**, and telemetry-driven retrospectives.
 
 Works across **Antigravity**, **Claude Code**, **Codex**, **Cursor**, **Gemini CLI**, **Windsurf**, and any other agent supporting the open `SKILL.md` standard.
 
@@ -31,11 +31,12 @@ flowchart TD
 
 ---
 
-## Skill Catalog (11 Skills)
+## Skill Catalog (13 Skills)
 
 | Skill | Phase | Purpose | Output Artifact |
 | :--- | :--- | :--- | :--- |
-| **`sdlc-onboard`** | Setup (Once/Repo) | Detects stack, build/lint/test/dev commands, UI auth hooks, and high-risk paths | `.sdlc/project.json` *(committed)* |
+| **`sdlc-onboard`** | Setup (Once/Repo) | Detects stack, build/lint/test/dev commands, UI auth hooks, multi-account GitHub config, and high-risk paths | `.sdlc/project.json` *(committed)* |
+| **`sdlc-intake`** | Queue & Worktrees | Pulls GitHub Issues (concurrency-safe per-process `GH_TOKEN`) or `.sdlc/queue.json`, provisions isolated git worktrees + ports | `.sdlc-worktrees/<work-id>/` |
 | **`sdlc-workflow`** | Orchestrator | Classifies work (`feature` / `change` / `bug`), manages state, routes phases, enforces deterministic gates (`validate-gate.mjs`) | `.sdlc/<work-id>/state.json` |
 | **`sdlc-discover`** | 1. Discovery | Clarifies requirements, scope, non-goals, UI impact, and testable Acceptance Criteria | `01-spec.md` |
 | **`sdlc-triage`** | 1b. Bug Triage | Reproduces bugs, isolates exact root cause in code, maps blast radius | `01b-triage.md` |
@@ -46,6 +47,13 @@ flowchart TD
 | **`sdlc-review`** | 5. Code Review | Adversarial diff review against spec, plan, verification, and security evidence | `05-review.md` |
 | **`sdlc-ship`** | 6. Ship & Handoff | Verifies git hygiene, drafts PR description with evidence/screenshots; confirms before push/PR | `06-ship.md` |
 | **`sdlc-release`** | 7. Release | Guides post-merge smoke checks, observability monitoring, and rollback readiness | `07-release.md` |
+| **`sdlc-retro`** | 8. Retro & Telemetry | Records run KPIs to `.sdlc/history.jsonl` and proposes concrete `AGENTS.md` / test / lint upgrades (`factory-metrics.mjs`) | `.sdlc/history.jsonl` |
+
+---
+
+## Parallel Factory Mode
+
+Run multiple queued tasks concurrently across isolated `git worktree` sandboxes using any agent CLI (`claude`, `codex`, `agy`, or custom command template) — see [docs/factory-runner.md](docs/factory-runner.md).
 
 ---
 

@@ -86,7 +86,7 @@ function getGitChangedFiles(repoRoot, cachedOnly = false) {
   try {
     const args = cachedOnly
       ? ['diff', '--cached', '--name-only']
-      : ['status', '--porcelain'];
+      : ['status', '--porcelain', '-uall'];
     const out = execFileSync('git', args, {
       cwd: repoRoot,
       encoding: 'utf8',
@@ -297,7 +297,18 @@ async function validateSecurity(workDir, checks, errors) {
   }
 }
 
-async function validateReview(workDir, checks, errors) {
+function computeEffectiveRiskTier(state, changedFiles, projectCfg) {
+  const highRiskGlobs = projectCfg?.riskPolicy?.highRiskGlobs || [];
+  const touchedHighRisk = changedFiles.filter(
+    (f) => !f.startsWith('.sdlc/') && highRiskGlobs.some((g) => globToRegex(g).test(f))
+  );
+  if (touchedHighRisk.length > 0) {
+    return { tier: 'high', touchedHighRisk };
+  }
+  return { tier: state.risk_tier || 'medium', touchedHighRisk: [] };
+}
+
+async function validateReview(workDir, state, projectCfg, checks, errors) {
   const revPath = path.join(workDir, '05-review.md');
   if (!(await fileExists(revPath))) {
     errors.push('Missing 05-review.md');
@@ -310,9 +321,30 @@ async function validateReview(workDir, checks, errors) {
   } else {
     checks.push('05-review.md Disposition = Approved');
   }
+
+  if (projectCfg?.riskPolicy?.requireIndependentReview === true) {
+    const builder = state.signoffs?.builder;
+    const reviewer = state.signoffs?.reviewer;
+    if (!builder || !reviewer) {
+      errors.push('requireIndependentReview is enabled, but state.json is missing signoffs.builder or signoffs.reviewer');
+    } else {
+      const sameSession =
+        builder.session_id && reviewer.session_id && builder.session_id === reviewer.session_id;
+      const sameIdentity =
+        !builder.session_id &&
+        !reviewer.session_id &&
+        builder.agent === reviewer.agent &&
+        builder.model === reviewer.model;
+      if (sameSession || sameIdentity) {
+        errors.push('requireIndependentReview is enabled, but builder and reviewer sign-offs are not independent');
+      } else {
+        checks.push('Verified independent builder vs. reviewer sign-off');
+      }
+    }
+  }
 }
 
-async function validateShip(workDir, repoRoot, state, projectCfg, checks, errors) {
+async function validateShip(workDir, repoRoot, state, projectCfg, riskInfo, checks, errors) {
   const shipPath = path.join(workDir, '06-ship.md');
   if (!(await fileExists(shipPath))) {
     errors.push('Missing 06-ship.md');
@@ -321,7 +353,11 @@ async function validateShip(workDir, repoRoot, state, projectCfg, checks, errors
   }
 
   await validateVerify(workDir, repoRoot, state, projectCfg, checks, errors);
-  await validateReview(workDir, checks, errors);
+  if (riskInfo.tier === 'high' && projectCfg?.riskPolicy?.requireSecurityOnHighRisk !== false) {
+    checks.push(`High-risk tier enforced (${riskInfo.touchedHighRisk.slice(0, 3).join(', ') || 'state.risk_tier=high'}) — requiring security gate`);
+    await validateSecurity(workDir, checks, errors);
+  }
+  await validateReview(workDir, state, projectCfg, checks, errors);
 
   const staged = getGitChangedFiles(repoRoot, true);
   const badSdlcStaged = staged.filter(
@@ -371,6 +407,9 @@ async function main() {
     checks.push('Loaded .sdlc/project.json');
   }
 
+  const changedFiles = getGitChangedFiles(repoRoot, false);
+  const riskInfo = computeEffectiveRiskTier(state, changedFiles, projectCfg);
+
   if (errors.length === 0) {
     switch (phase) {
       case 'discover':
@@ -386,16 +425,16 @@ async function main() {
         await validateSecurity(workDir, checks, errors);
         break;
       case 'review':
-        await validateReview(workDir, checks, errors);
+        await validateReview(workDir, state, projectCfg, checks, errors);
         break;
       case 'ship':
-        await validateShip(workDir, repoRoot, state, projectCfg, checks, errors);
+        await validateShip(workDir, repoRoot, state, projectCfg, riskInfo, checks, errors);
         break;
     }
   }
 
   const passed = errors.length === 0;
-  console.log(JSON.stringify({ gate: phase, passed, checks, errors }, null, 2));
+  console.log(JSON.stringify({ gate: phase, risk_tier: riskInfo.tier, passed, checks, errors }, null, 2));
   process.exit(passed ? 0 : 1);
 }
 

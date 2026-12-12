@@ -24,11 +24,16 @@ Package verified, reviewed work cleanly for human review and merge — with zero
 
 ## Procedure
 
-1. **Pre-Ship Hygiene Check**:
+1. **Pre-Ship Hygiene & Merge-Queue Re-Verify Check**:
    - Confirm `04-verification.md` is `PASS` and `05-review.md` is `Approved`.
+   - If working in a parallel worktree or a branch behind the base branch:
+     - Fetch latest base branch (`git fetch origin <base>`) and rebase cleanly (`git rebase origin/<base>`).
+     - Re-run `build`, `typecheck`, and `test` from `.sdlc/project.json` (and re-run `sdlc-verify` visual checks if any UI files had rebase conflicts).
+   - Run `validate-gate.mjs --work-dir .sdlc/<work-id> --phase ship --repo .`.
    - Run `git status` and `git diff --stat`:
-     - Verify no unintended files, secrets, `.env` files, or `.sdlc/` artifacts are staged.
+     - Verify no unintended files, secrets, `.env` files, or ephemeral `.sdlc/<work-id>/` artifacts are staged.
      - Verify you are on an appropriate feature/fix branch (not committing directly to `main`/`master` unless that is the user's explicit workflow).
+   - For multi-account GitHub machines, use per-process `GH_TOKEN` (`gh auth token --user <github.account>`) when creating PRs — never call `gh auth switch` globally.
 2. **Draft PR & Handoff Package**:
    - Write `.sdlc/<work-id>/06-ship.md` using [references/pr-template.md](references/pr-template.md), including:
      - Clear PR title and summary (problem, solution, key changes).

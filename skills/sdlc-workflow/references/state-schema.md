@@ -7,7 +7,11 @@ Store at `.sdlc/<work-id>/state.json`. Update at every phase transition.
   "work_id": "2026-12-12-short-kebab-slug",
   "title": "Short human-readable summary",
   "work_type": "feature",
+  "risk_tier": "medium",
   "ui_impacted": false,
+  "branch": "sdlc/2026-12-12-short-kebab-slug",
+  "worktree_path": null,
+  "port": null,
   "track": [
     "discover",
     "plan",
@@ -25,8 +29,16 @@ Store at `.sdlc/<work-id>/state.json`. Update at every phase transition.
     "plan_approved": false,
     "ship_confirmed": false
   },
+  "signoffs": {
+    "builder": { "agent": "claude", "model": "sonnet", "session_id": "s1", "signed_at": "2026-12-12T12:10:00Z" },
+    "reviewer": { "agent": "codex", "model": "gpt-5", "session_id": "s2", "signed_at": "2026-12-12T12:25:00Z" }
+  },
   "loop_count": 0,
   "max_loops": 3,
+  "metrics": {
+    "started_at": "2026-12-12T12:00:00Z",
+    "defects_caught_by": { "verify": 0, "security": 0, "review": 0 }
+  },
   "status": "in_progress",
   "created_at": "2026-12-12T12:00:00Z",
   "updated_at": "2026-12-12T12:00:00Z"

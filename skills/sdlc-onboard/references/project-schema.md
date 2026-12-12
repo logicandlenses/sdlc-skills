@@ -52,7 +52,13 @@ Commit `.sdlc/project.json` at the repository root so all agents and CI runners 
       "**/security/**"
     ],
     "requireSecurityOnHighRisk": true,
+    "requireIndependentReview": false,
     "autoApproveLowRiskGates": false
+  },
+  "github": {
+    "account": null,
+    "repo": null,
+    "intakeLabel": "sdlc:ready"
   },
   "conventions": {
     "branchPrefix": "feat/|fix/|chore/",
