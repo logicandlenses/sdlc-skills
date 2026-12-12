@@ -151,6 +151,29 @@ async function listWorktrees(repoRoot) {
   return results;
 }
 
+function makeSafeSlug(str) {
+  return String(str)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+}
+
+function substituteVars(template, vars) {
+  return Object.entries(vars).reduce(
+    (acc, [k, v]) => acc.replaceAll(`{${k}}`, String(v)),
+    String(template)
+  );
+}
+
+function runHookCommand(command, cwd, env) {
+  execFileSync('/bin/sh', ['-c', command], {
+    cwd,
+    env,
+    stdio: 'inherit',
+  });
+}
+
 async function cmdCreate(args, repoRoot) {
   const workId = args['work-id'];
   if (!workId) {
@@ -162,6 +185,10 @@ async function cmdCreate(args, repoRoot) {
   const usedPorts = new Set(existing.map((w) => w.port).filter(Boolean));
   let port = basePort;
   while (usedPorts.has(port)) port++;
+  const portOffset = port - basePort;
+  const baseBackendPort = Number(projectCfg?.devServer?.backendPort || basePort + 1000);
+  const backendPort = baseBackendPort + portOffset;
+  const workSlug = makeSafeSlug(workId);
 
   const baseBranch = args.base || getDefaultBaseBranch(repoRoot);
   const branch = `sdlc/${workId}`;
@@ -185,8 +212,55 @@ async function cmdCreate(args, repoRoot) {
   const stateDir = path.join(wtPath, '.sdlc', workId);
   await fs.mkdir(path.join(stateDir, 'evidence'), { recursive: true });
 
+  const wtCfg = projectCfg?.worktree || {};
+  const templateVars = {
+    work_id: workId,
+    work_slug: workSlug,
+    port,
+    backend_port: backendPort,
+    worktree_path: wtPath,
+    repo_root: repoRoot,
+  };
+
+  // Copy configured gitignored env files (e.g. .env.local) from main repo into worktree
+  const copiedEnvFiles = [];
+  for (const relEnv of wtCfg.copyEnvFiles || []) {
+    const src = path.join(repoRoot, relEnv);
+    const dst = path.join(wtPath, relEnv);
+    if ((await fileExists(src)) && !(await fileExists(dst))) {
+      await fs.mkdir(path.dirname(dst), { recursive: true });
+      await fs.copyFile(src, dst);
+      copiedEnvFiles.push(relEnv);
+    }
+  }
+
+  // Build isolated worktree environment map & write `.sdlc/<work-id>/worktree.env`
+  const resolvedEnv = {
+    SDLC_WORK_ID: workId,
+    SDLC_WORK_SLUG: workSlug,
+    SDLC_PORT: String(port),
+    SDLC_BACKEND_PORT: String(backendPort),
+    SDLC_WORKTREE_PATH: wtPath,
+    SDLC_REPO_ROOT: repoRoot,
+  };
+  for (const [k, v] of Object.entries(wtCfg.envTemplate || {})) {
+    resolvedEnv[k] = substituteVars(v, templateVars);
+  }
+  const envFileContent = Object.entries(resolvedEnv)
+    .map(([k, v]) => `${k}=${JSON.stringify(String(v))}`)
+    .join('\n') + '\n';
+  await fs.writeFile(path.join(stateDir, 'worktree.env'), envFileContent, 'utf8');
+
+  let setupHookRan = false;
+  if (wtCfg.setupCommand && !args['skip-hooks']) {
+    const cmd = substituteVars(wtCfg.setupCommand, templateVars);
+    runHookCommand(cmd, wtPath, { ...process.env, ...resolvedEnv });
+    setupHookRan = true;
+  }
+
   const state = {
     work_id: workId,
+    work_slug: workSlug,
     title: args.title || workId,
     work_type: workType,
     risk_tier: 'medium',
@@ -195,6 +269,9 @@ async function cmdCreate(args, repoRoot) {
     base_branch: baseBranch,
     worktree_path: wtPath,
     port,
+    backend_port: backendPort,
+    copied_env_files: copiedEnvFiles,
+    setup_hook_ran: setupHookRan,
     track: defaultTrack,
     current_phase: defaultTrack[0],
     completed_phases: [],
@@ -218,7 +295,23 @@ async function cmdCreate(args, repoRoot) {
 
   await fs.writeFile(path.join(stateDir, 'state.json'), JSON.stringify(state, null, 2), 'utf8');
 
-  console.log(JSON.stringify({ created: true, work_id: workId, branch, worktree_path: wtPath, port }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        created: true,
+        work_id: workId,
+        work_slug: workSlug,
+        branch,
+        worktree_path: wtPath,
+        port,
+        backend_port: backendPort,
+        copied_env_files: copiedEnvFiles,
+        setup_hook_ran: setupHookRan,
+      },
+      null,
+      2
+    )
+  );
 }
 
 async function cmdCleanup(args, repoRoot) {
@@ -228,6 +321,41 @@ async function cmdCleanup(args, repoRoot) {
   if (!(await fileExists(wtPath))) {
     throw new Error(`Worktree not found: ${wtPath}`);
   }
+
+  const projectCfg = await readJsonSafe(path.join(repoRoot, '.sdlc', 'project.json'), {});
+  const state = await readJsonSafe(path.join(wtPath, '.sdlc', workId, 'state.json'), {});
+  const wtCfg = projectCfg?.worktree || {};
+  let teardownHookRan = false;
+
+  if (wtCfg.teardownCommand && !args['skip-hooks']) {
+    const workSlug = state.work_slug || makeSafeSlug(workId);
+    const port = state.port ?? 3000;
+    const backendPort = state.backend_port ?? port + 1000;
+    const templateVars = {
+      work_id: workId,
+      work_slug: workSlug,
+      port,
+      backend_port: backendPort,
+      worktree_path: wtPath,
+      repo_root: repoRoot,
+    };
+    const hookEnv = {
+      ...process.env,
+      SDLC_WORK_ID: workId,
+      SDLC_WORK_SLUG: workSlug,
+      SDLC_PORT: String(port),
+      SDLC_BACKEND_PORT: String(backendPort),
+      SDLC_WORKTREE_PATH: wtPath,
+      SDLC_REPO_ROOT: repoRoot,
+    };
+    for (const [k, v] of Object.entries(wtCfg.envTemplate || {})) {
+      hookEnv[k] = substituteVars(v, templateVars);
+    }
+    const cmd = substituteVars(wtCfg.teardownCommand, templateVars);
+    runHookCommand(cmd, wtPath, hookEnv);
+    teardownHookRan = true;
+  }
+
   runGit(repoRoot, ['worktree', 'remove', '--force', wtPath]);
   if (args['delete-branch']) {
     try {
@@ -236,7 +364,13 @@ async function cmdCleanup(args, repoRoot) {
       // ignore if branch already deleted
     }
   }
-  console.log(JSON.stringify({ cleaned_up: true, work_id: workId, worktree_path: wtPath }, null, 2));
+  console.log(
+    JSON.stringify(
+      { cleaned_up: true, work_id: workId, worktree_path: wtPath, teardown_hook_ran: teardownHookRan },
+      null,
+      2
+    )
+  );
 }
 
 async function cmdSyncGithub(args, repoRoot) {

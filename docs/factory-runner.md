@@ -83,6 +83,36 @@ node skills/sdlc-intake/scripts/factory-watch.mjs check \
 
 ---
 
-## 5. GitHub Actions CI Merge Gate
+## 5. Ephemeral Backend Isolation Hooks (`.sdlc/project.json`)
+
+When parallel worktrees modify schemas or databases, configure the `worktree` block in `.sdlc/project.json` so `worktree-manager.mjs create` provisions an isolated backend and `cleanup` tears it down automatically. Available placeholders: `{work_id}`, `{work_slug}`, `{port}`, `{backend_port}`, `{worktree_path}`, `{repo_root}` (also exported as `SDLC_*` env vars and saved to `.sdlc/<work-id>/worktree.env`).
+
+### Example: Docker Compose / Postgres per Worktree
+```json
+"worktree": {
+  "copyEnvFiles": [".env.local"],
+  "envTemplate": {
+    "COMPOSE_PROJECT_NAME": "sdlc_{work_slug}",
+    "DATABASE_URL": "postgres://postgres:postgres@localhost:{backend_port}/sdlc_{work_slug}"
+  },
+  "setupCommand": "docker compose -p sdlc_{work_slug} up -d db && npm run db:migrate",
+  "teardownCommand": "docker compose -p sdlc_{work_slug} down -v"
+}
+```
+
+### Example: Ephemeral SQLite / Local DB File
+```json
+"worktree": {
+  "envTemplate": { "DATABASE_URL": "file:./.sdlc/{work_id}/dev.sqlite" },
+  "setupCommand": "npm run db:push && npm run db:seed",
+  "teardownCommand": null
+}
+```
+
+Pass `--skip-hooks` to `worktree-manager.mjs create` or `cleanup` to bypass hooks when debugging.
+
+---
+
+## 6. GitHub Actions CI Merge Gate
 
 Copy [`templates/ci/sdlc-gate.yml`](../templates/ci/sdlc-gate.yml) into `.github/workflows/sdlc-gate.yml` in any onboarded repository to enforce `.sdlc/project.json` commands (`lint`, `typecheck`, `test`, `build`), block accidentally committed `.sdlc/` work folders, and require screenshot evidence in PR descriptions whenever UI files change.

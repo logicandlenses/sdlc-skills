@@ -260,10 +260,12 @@ async function runPhasedWorker(repoRoot, item, worktreePath, port, projectCfg, a
     const workerEnv = {
       ...ghEnv,
       SDLC_WORK_ID: item.work_id,
+      SDLC_WORK_SLUG: state.work_slug || item.work_id.replace(/[^a-z0-9]+/gi, '_').toLowerCase(),
       SDLC_WORK_DIR: workDir,
       SDLC_PHASE: phase,
       SDLC_SESSION_ID: sessionId,
       SDLC_PORT: String(port),
+      SDLC_BACKEND_PORT: String(state.backend_port || port + 1000),
       PORT: String(port),
     };
 

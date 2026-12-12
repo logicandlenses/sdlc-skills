@@ -20,6 +20,7 @@ Commit `.sdlc/project.json` at the repository root so all agents and CI runners 
     "command": "npm run dev",
     "url": "http://localhost:3000",
     "healthcheckUrl": "http://localhost:3000",
+    "backendPort": 4000,
     "startupTimeoutSeconds": 30
   },
   "ui": {
@@ -59,6 +60,16 @@ Commit `.sdlc/project.json` at the repository root so all agents and CI runners 
     "account": null,
     "repo": null,
     "intakeLabel": "sdlc:ready"
+  },
+  "worktree": {
+    "setupCommand": null,
+    "teardownCommand": null,
+    "copyEnvFiles": [".env.local"],
+    "envTemplate": {
+      "PORT": "{port}",
+      "BACKEND_PORT": "{backend_port}",
+      "SDLC_DB_NAME": "sdlc_{work_slug}"
+    }
   },
   "conventions": {
     "branchPrefix": "feat/|fix/|chore/",
