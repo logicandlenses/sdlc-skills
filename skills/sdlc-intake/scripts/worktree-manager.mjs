@@ -9,9 +9,11 @@
  *   sync-github [--repo .] [--label sdlc:ready] [--limit 10]
  */
 
+import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -324,7 +326,11 @@ async function main() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+const isDirectRun =
+  process.argv[1] &&
+  realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+
+if (isDirectRun) {
   main().catch((err) => {
     console.error(err.message || err);
     process.exit(1);
