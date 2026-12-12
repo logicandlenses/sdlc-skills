@@ -1,6 +1,6 @@
-# Harness-Agnostic Factory Runner Guide
+# Harness-Agnostic Factory Runner & Control Plane Guide
 
-`skills/sdlc-intake/scripts/factory-runner.mjs` lets you run multiple SDLC work items in parallel across isolated `git worktree` sandboxes using **any** agent CLI (Claude Code, Codex, Antigravity, or a custom wrapper).
+Run multiple SDLC work items in parallel across isolated `git worktree` sandboxes using **any** agent CLI (Claude Code, Codex, Antigravity, or custom commands), route builder vs. reviewer phases to different models, and monitor/approve gates across all your repos from one CLI.
 
 ---
 
@@ -16,50 +16,58 @@
      "intakeLabel": "sdlc:ready"
    }
    ```
-   `factory-runner.mjs` resolves `GH_TOKEN` per subprocess in memory via `gh auth token --user <account>` without mutating your active `gh` account.
+   `worktree-manager.mjs` and `factory-runner.mjs` resolve `GH_TOKEN` per subprocess in memory via `gh auth token --user <account>` without mutating your active `gh` account.
 
 ---
 
-## 2. Dry-Run Preview
+## 2. Phase-by-Phase Multi-Model Mode (Recommended for Factory Runs)
 
-Preview worktree provisioning, port assignment, and exact CLI commands without invoking any LLM:
+Route `discover`, `plan`, `implement`, `verify`, and `ship` to a builder harness, while routing `security` and `review` to a fresh-context reviewer harness (automatically satisfying `riskPolicy.requireIndependentReview: true`):
 
 ```bash
 node skills/sdlc-intake/scripts/factory-runner.mjs \
   --repo /path/to/repo \
   --concurrency 2 \
-  --harness claude \
-  --dry-run
+  --mode phased \
+  --builder-harness claude \
+  --reviewer-harness codex
 ```
+
+Between phases, `factory-runner.mjs`:
+- Runs `validate-gate.mjs` deterministically.
+- Loops back to `implement` → `verify` automatically on gate failures (up to `max_loops`).
+- Pauses cleanly with `status: "awaiting_approval"` at human Gates 1 (`discover`), 2 (`plan`), and 3 (`ship`) unless `riskPolicy.autoApproveLowRiskGates: true` for a `low`-risk item.
 
 ---
 
-## 3. Running Against Different Harnesses
+## 3. Multi-Repo Control Plane (`factory-status.mjs`)
+
+Monitor active worktrees, pending human gates, and aggregate KPIs across all repos:
 
 ```bash
-# Claude Code
-node skills/sdlc-intake/scripts/factory-runner.mjs --repo . --concurrency 2 --harness claude
+# Scan all repos under ~/Development/GitHub (up to depth 2)
+node skills/sdlc-intake/scripts/factory-status.mjs status --scan-dir ~/Development/GitHub
 
-# Codex CLI
-node skills/sdlc-intake/scripts/factory-runner.mjs --repo . --concurrency 2 --harness codex
+# Approve a paused gate and get the exact --resume command
+node skills/sdlc-intake/scripts/factory-status.mjs approve \
+  --repo /path/to/repo \
+  --work-id 2026-12-12-my-item \
+  --gate plan
 
-# Antigravity CLI
-node skills/sdlc-intake/scripts/factory-runner.mjs --repo . --concurrency 2 --harness antigravity
-
-# Custom command template (placeholders: {prompt}, {cwd}, {work_id}, {port})
+# Resume the approved worktree
 node skills/sdlc-intake/scripts/factory-runner.mjs \
-  --repo . \
-  --concurrency 3 \
-  --agent-cmd 'my-agent-cli --prompt "{prompt}" --dir "{cwd}"'
-```
+  --repo /path/to/repo \
+  --resume \
+  --work-id 2026-12-12-my-item \
+  --builder-harness claude \
+  --reviewer-harness codex
 
-Add `--sync-github` to pull open labeled GitHub Issues into `.sdlc/queue.json` before spawning workers.
+# Roll up factory KPIs across all repos
+node skills/sdlc-intake/scripts/factory-status.mjs metrics --scan-dir ~/Development/GitHub
+```
 
 ---
 
-## 4. Cleaning Up Finished Worktrees
+## 4. GitHub Actions CI Merge Gate
 
-```bash
-node skills/sdlc-intake/scripts/worktree-manager.mjs list --repo .
-node skills/sdlc-intake/scripts/worktree-manager.mjs cleanup --repo . --work-id 2026-12-12-my-item --delete-branch
-```
+Copy [`templates/ci/sdlc-gate.yml`](../templates/ci/sdlc-gate.yml) into `.github/workflows/sdlc-gate.yml` in any onboarded repository to enforce `.sdlc/project.json` commands (`lint`, `typecheck`, `test`, `build`), block accidentally committed `.sdlc/` work folders, and require screenshot evidence in PR descriptions whenever UI files change.

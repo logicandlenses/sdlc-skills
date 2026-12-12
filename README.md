@@ -51,9 +51,13 @@ flowchart TD
 
 ---
 
-## Parallel Factory Mode
+## Parallel Factory Mode & CI Gate
 
-Run multiple queued tasks concurrently across isolated `git worktree` sandboxes using any agent CLI (`claude`, `codex`, `agy`, or custom command template) — see [docs/factory-runner.md](docs/factory-runner.md).
+- **Phase-by-Phase Multi-Model Runner**: Run queued tasks concurrently across isolated `git worktree` sandboxes with independent builder/reviewer harnesses, automatic `validate-gate.mjs` checks, fix loops, and human gate pause/resume (`skills/sdlc-intake/scripts/factory-runner.mjs`).
+- **Multi-Repo Control Plane**: Inspect active worktrees, approve/reject paused gates, and aggregate KPIs across all your repos (`skills/sdlc-intake/scripts/factory-status.mjs`).
+- **GitHub Actions CI Gate**: Copy [`templates/ci/sdlc-gate.yml`](templates/ci/sdlc-gate.yml) into `.github/workflows/sdlc-gate.yml` to enforce `.sdlc/project.json` checks and UI screenshot PR evidence in CI.
+
+See [docs/factory-runner.md](docs/factory-runner.md) for full usage.
 
 ---
 

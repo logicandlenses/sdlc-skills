@@ -1,0 +1,96 @@
+# Copy this workflow into `.github/workflows/sdlc-gate.yml` in any repo onboarded with `.sdlc/project.json`.
+name: SDLC Quality & Verification Gate
+
+on:
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  sdlc-gate:
+    name: SDLC Profile Checks & Evidence Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies (if Node project)
+        if: hashFiles('package-lock.json') != ''
+        run: npm ci
+
+      - name: Run commands from .sdlc/project.json
+        run: |
+          node -e '
+            const fs = require("fs");
+            const { execSync } = require("child_process");
+            if (!fs.existsSync(".sdlc/project.json")) {
+              console.log("No .sdlc/project.json found; skipping profile commands.");
+              process.exit(0);
+            }
+            const cfg = JSON.parse(fs.readFileSync(".sdlc/project.json", "utf8"));
+            const cmds = cfg.commands || {};
+            for (const key of ["lint", "typecheck", "test", "build"]) {
+              if (!cmds[key]) continue;
+              console.log(`\n=== SDLC CI: ${key} (${cmds[key]}) ===`);
+              execSync(cmds[key], { stdio: "inherit" });
+            }
+          '
+
+      - name: Check SDLC hygiene & UI evidence requirement
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const { execFileSync } = require("child_process");
+
+            const changed = execFileSync("git", ["diff", "--name-only", `${process.env.BASE_SHA}...${process.env.HEAD_SHA}`], { encoding: "utf8" })
+              .split("\n").map(s => s.trim()).filter(Boolean);
+
+            // 1. Block ephemeral .sdlc/ work folders from being committed
+            const badSdlc = changed.filter(f => f.startsWith(".sdlc/") && f !== ".sdlc/project.json");
+            if (badSdlc.length > 0) {
+              console.error("ERROR: Ephemeral .sdlc/ work files committed:", badSdlc.join(", "));
+              process.exit(1);
+            }
+
+            // 2. Check PR body includes verification evidence
+            const body = process.env.PR_BODY || "";
+            if (!/verification/i.test(body)) {
+              console.error("ERROR: PR description must include a Verification Evidence section (see sdlc-ship).");
+              process.exit(1);
+            }
+
+            // 3. If UI files changed, require screenshot reference or explicit justification in PR body
+            const uiExts = new Set([".tsx", ".jsx", ".vue", ".svelte", ".html", ".css", ".scss", ".dart"]);
+            const uiTouched = changed.filter(f => uiExts.has(path.extname(f).toLowerCase()));
+            if (uiTouched.length > 0) {
+              const hasVisualProof = /!\[.*\]\(.*\)|<img\s|screenshot|evidence\/.+\.png/i.test(body);
+              if (!hasVisualProof) {
+                console.error("ERROR: UI files changed (" + uiTouched.slice(0, 5).join(", ") + ") but no screenshot / visual evidence reference found in PR description.");
+                process.exit(1);
+              }
+            }
+            console.log(`SDLC PR hygiene gate passed (${changed.length} files, ${uiTouched.length} UI files).`);
+          '
+
+      - name: Upload Playwright screenshots (if generated in CI)
+        if: always() && hashFiles('.sdlc/**/evidence/*.png') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdlc-ui-evidence
+          path: .sdlc/**/evidence/*.png
+          if-no-files-found: ignore
